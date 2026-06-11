@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tracker de Imóveis</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #080f1a; color: #e2e8f0; font-family: 'Inter', system-ui, sans-serif; min-height: 100vh; padding: 24px 16px; }
+    input, select, textarea, button { font-family: inherit; }
+    ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: #0f172a; } ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect } = React;
+
+const STATUS_OPTIONS = [
+  { value: "novo",          label: "Não contatado", color: "#94a3b8" },
+  { value: "contatado",     label: "Contatado",     color: "#60a5fa" },
+  { value: "responderam",   label: "Responderam",   color: "#a78bfa" },
+  { value: "visita_marcada",label: "Visita marcada",color: "#f59e0b" },
+  { value: "visitado",      label: "Visitado",      color: "#34d399" },
+  { value: "descartado",    label: "Descartado",    color: "#f87171" },
+];
+
+const PARA_CONFIG = {
+  eu:    { label: "Eu",    bg: "#6366f122", color: "#818cf8", border: "#6366f144" },
+  saulo: { label: "Saulo", bg: "#f59e0b22", color: "#f59e0b", border: "#f59e0b44" },
+  ambos: { label: "Ambos", bg: "#34d39922", color: "#34d399", border: "#34d39944" },
+};
+
+const DEFAULT_REQUISITOS = ["Aceita pets","Dentro do orçamento","Boa localização","Sem problemas estruturais","Aquecimento central","Garagem/estacionamento","Varanda ou jardim"];
+
+function load(key, fallback) {
+  try { const s = localStorage.getItem(key); return s ? JSON.parse(s) : fallback; }
+  catch { return fallback; }
+}
+function save(key, val) {
+  try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+}
+
+const EMPTY_FORM = (requisitos) => ({
+  link: "", foto: "", endereco: "", preco: "", charges: "", para: "eu", status: "novo",
+  data_disponivel: "", visita_agendada: false, data_visita: "", notas: "",
+  requisitos_check: Object.fromEntries(requisitos.map(r => [r, false])),
+});
+
+const inp = { width:"100%", background:"#1e293b", border:"1px solid #334155", borderRadius:8, color:"#e2e8f0", padding:"8px 12px", fontSize:14, outline:"none", boxSizing:"border-box" };
+const ta  = { ...inp, resize:"vertical", minHeight:72 };
+
+function Field({ label, hint, children }) {
+  return (
+    <div style={{ marginBottom:12 }}>
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", marginBottom:4 }}>
+        <div style={{ fontSize:11, fontWeight:700, color:"#94a3b8", textTransform:"uppercase", letterSpacing:1 }}>{label}</div>
+        {hint && <div style={{ fontSize:11, color:"#475569" }}>{hint}</div>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function StatusBadge({ value }) {
+  const s = STATUS_OPTIONS.find(o => o.value === value);
+  if (!s) return null;
+  return <span style={{ background:s.color+"22", color:s.color, border:`1px solid ${s.color}55`, borderRadius:6, padding:"2px 10px", fontSize:12, fontWeight:600, whiteSpace:"nowrap" }}>{s.label}</span>;
+}
+
+function Toggle({ checked, onChange, label }) {
+  return (
+    <div onClick={() => onChange(!checked)} style={{ display:"flex", alignItems:"center", gap:10, cursor:"pointer", userSelect:"none" }}>
+      <div style={{ width:40, height:22, borderRadius:11, background:checked?"#6366f1":"#334155", position:"relative", transition:"background 0.2s", flexShrink:0 }}>
+        <div style={{ position:"absolute", top:3, left:checked?21:3, width:16, height:16, borderRadius:"50%", background:"#fff", transition:"left 0.2s" }} />
+      </div>
+      <span style={{ fontSize:14, color:checked?"#e2e8f0":"#64748b", fontWeight:checked?600:400 }}>{label}</span>
+    </div>
+  );
+}
+
+function Modal({ title, onClose, children, wide }) {
+  return (
+    <div style={{ position:"fixed", inset:0, background:"#00000088", zIndex:100, display:"flex", alignItems:"center", justifyContent:"center", padding:16 }}
+      onClick={e => e.target === e.currentTarget && onClose()}>
+      <div style={{ background:"#0f172a", border:"1px solid #1e293b", borderRadius:16, width:"100%", maxWidth: wide ? 680 : 520, maxHeight:"90vh", overflowY:"auto", padding:28 }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:20 }}>
+          <span style={{ fontWeight:700, fontSize:18, color:"#f1f5f9" }}>{title}</span>
+          <button onClick={onClose} style={{ background:"none", border:"none", color:"#64748b", fontSize:22, cursor:"pointer" }}>×</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// ── Requisitos settings panel ──────────────────────────────────────────────
+function RequisitosSettings({ requisitos, onChange, onClose }) {
+  const [list, setList] = useState([...requisitos]);
+  const [novo, setNovo] = useState("");
+  const add = () => { const t = novo.trim(); if (t && !list.includes(t)) { setList(p => [...p, t]); setNovo(""); } };
+  const remove = i => setList(p => p.filter((_, idx) => idx !== i));
+  const save = () => { onChange(list); onClose(); };
+  return (
+    <div>
+      <p style={{ fontSize:13, color:"#64748b", marginBottom:16 }}>Define os requisitos que um imóvel deve cumprir. Aparecerão como checklist em cada imóvel.</p>
+      <div style={{ display:"grid", gap:8, marginBottom:16 }}>
+        {list.map((r, i) => (
+          <div key={i} style={{ display:"flex", alignItems:"center", gap:8, background:"#1e293b", borderRadius:8, padding:"8px 12px" }}>
+            <span style={{ flex:1, fontSize:14, color:"#e2e8f0" }}>{r}</span>
+            <button onClick={() => remove(i)} style={{ background:"none", border:"none", color:"#f87171", cursor:"pointer", fontSize:16, lineHeight:1 }}>×</button>
+          </div>
+        ))}
+        {list.length === 0 && <div style={{ fontSize:13, color:"#475569", textAlign:"center", padding:"12px 0" }}>Nenhum requisito ainda.</div>}
+      </div>
+      <div style={{ display:"flex", gap:8, marginBottom:20 }}>
+        <input style={{ ...inp, flex:1 }} value={novo} onChange={e => setNovo(e.target.value)}
+          onKeyDown={e => e.key === "Enter" && add()} placeholder="Novo requisito..." />
+        <button onClick={add} style={{ background:"#6366f1", color:"#fff", border:"none", borderRadius:8, padding:"0 16px", fontWeight:700, cursor:"pointer", whiteSpace:"nowrap" }}>+ Adicionar</button>
+      </div>
+      <button onClick={save} style={{ width:"100%", background:"#6366f1", color:"#fff", border:"none", borderRadius:8, padding:"10px 0", fontWeight:700, fontSize:14, cursor:"pointer" }}>Salvar requisitos</button>
+    </div>
+  );
+}
+
+// ── Imovel Form ────────────────────────────────────────────────────────────
+function ImovelForm({ initial, onSave, onCancel, requisitos }) {
+  const [form, setForm] = useState(initial || EMPTY_FORM(requisitos));
+  const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  const setReq = (r, v) => setForm(f => ({ ...f, requisitos_check: { ...f.requisitos_check, [r]: v } }));
+
+  const totalPreco = () => {
+    const p = parseFloat(form.preco) || 0;
+    const c = parseFloat(form.charges) || 0;
+    return p + c > 0 ? p + c : null;
+  };
+
+  const checkAll = (val) => {
+    setForm(f => ({ ...f, requisitos_check: Object.fromEntries(requisitos.map(r => [r, val])) }));
+  };
+
+  const allChecked = requisitos.length > 0 && requisitos.every(r => form.requisitos_check[r]);
+  const someChecked = requisitos.some(r => form.requisitos_check[r]);
+
+  return (
+    <div>
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
+
+        {/* Link */}
+        <div style={{ gridColumn:"1/-1" }}>
+          <Field label="Link do anúncio">
+            <input style={inp} value={form.link} onChange={e => set("link", e.target.value)} placeholder="https://..." />
+          </Field>
+        </div>
+
+        {/* Foto */}
+        <div style={{ gridColumn:"1/-1" }}>
+          <Field label="URL da foto" hint="opcional">
+            <input style={inp} value={form.foto} onChange={e => set("foto", e.target.value)} placeholder="https://... (URL de uma imagem)" />
+          </Field>
+          {form.foto && (
+            <div style={{ marginTop:8, borderRadius:10, overflow:"hidden", maxHeight:180 }}>
+              <img src={form.foto} alt="Imóvel" style={{ width:"100%", objectFit:"cover", maxHeight:180, display:"block" }}
+                onError={e => { e.target.style.display="none"; }} />
+            </div>
+          )}
+        </div>
+
+        {/* Endereço */}
+        <div style={{ gridColumn:"1/-1" }}>
+          <Field label="Endereço" hint="clicável no Google Maps">
+            <input style={inp} value={form.endereco} onChange={e => set("endereco", e.target.value)} placeholder="Rua, número, cidade" />
+          </Field>
+        </div>
+
+        {/* Preços */}
+        <Field label="Aluguel (€/mês)">
+          <input style={inp} value={form.preco} onChange={e => set("preco", e.target.value)} placeholder="ex: 1200" type="number" />
+        </Field>
+        <Field label="Charges (€/mês)" hint="opcional">
+          <input style={inp} value={form.charges} onChange={e => set("charges", e.target.value)} placeholder="ex: 150" type="number" />
+        </Field>
+        {totalPreco() && (
+          <div style={{ gridColumn:"1/-1", background:"#1e293b", borderRadius:8, padding:"10px 14px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+            <span style={{ fontSize:13, color:"#64748b" }}>Total mensal</span>
+            <span style={{ fontWeight:800, fontSize:16, color:"#6366f1" }}>€{totalPreco()}</span>
+          </div>
+        )}
+
+        {/* Para / Status */}
+        <Field label="Para">
+          <select style={inp} value={form.para} onChange={e => set("para", e.target.value)}>
+            <option value="eu">Eu</option>
+            <option value="saulo">Saulo</option>
+            <option value="ambos">Ambos</option>
+          </select>
+        </Field>
+        <Field label="Status">
+          <select style={inp} value={form.status} onChange={e => set("status", e.target.value)}>
+            {STATUS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </Field>
+
+        {/* Disponível */}
+        <Field label="Disponível a partir de">
+          <input style={inp} value={form.data_disponivel} onChange={e => set("data_disponivel", e.target.value)} type="date" />
+        </Field>
+
+        {/* Visita */}
+        <div style={{ gridColumn:"1/-1", background:"#1e293b", borderRadius:10, padding:"12px 14px" }}>
+          <Toggle checked={form.visita_agendada} onChange={v => set("visita_agendada", v)} label="Visita agendada" />
+          {form.visita_agendada && (
+            <div style={{ marginTop:12 }}>
+              <Field label="Data e hora">
+                <input style={inp} value={form.data_visita} onChange={e => set("data_visita", e.target.value)} type="datetime-local" />
+              </Field>
+            </div>
+          )}
+        </div>
+
+        {/* Requisitos checklist */}
+        {requisitos.length > 0 && (
+          <div style={{ gridColumn:"1/-1" }}>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:8 }}>
+              <div style={{ fontSize:11, fontWeight:700, color:"#94a3b8", textTransform:"uppercase", letterSpacing:1 }}>Requisitos</div>
+              <div style={{ display:"flex", gap:8 }}>
+                <button onClick={() => checkAll(true)} style={{ fontSize:11, background:"none", border:"none", color:"#34d399", cursor:"pointer", fontWeight:600 }}>Marcar todos</button>
+                <button onClick={() => checkAll(false)} style={{ fontSize:11, background:"none", border:"none", color:"#f87171", cursor:"pointer", fontWeight:600 }}>Limpar</button>
+              </div>
+            </div>
+            <div style={{ display:"grid", gap:6 }}>
+              {requisitos.map(r => (
+                <div key={r} onClick={() => setReq(r, !form.requisitos_check[r])}
+                  style={{ display:"flex", alignItems:"center", gap:10, background:"#1e293b", borderRadius:8, padding:"9px 12px", cursor:"pointer",
+                    border:`1px solid ${form.requisitos_check[r] ? "#34d39944" : "#1e293b"}` }}>
+                  <div style={{ width:18, height:18, borderRadius:5, border:`2px solid ${form.requisitos_check[r] ? "#34d399" : "#475569"}`,
+                    background:form.requisitos_check[r] ? "#34d399" : "transparent", flexShrink:0, display:"flex", alignItems:"center", justifyContent:"center",
+                    transition:"all 0.15s" }}>
+                    {form.requisitos_check[r] && <span style={{ color:"#0f172a", fontSize:12, fontWeight:800, lineHeight:1 }}>✓</span>}
+                  </div>
+                  <span style={{ fontSize:13, color: form.requisitos_check[r] ? "#e2e8f0" : "#94a3b8" }}>{r}</span>
+                </div>
+              ))}
+            </div>
+            <div style={{ marginTop:8, fontSize:12, color:"#475569" }}>
+              {requisitos.filter(r => form.requisitos_check[r]).length} de {requisitos.length} cumpridos
+            </div>
+          </div>
+        )}
+
+        {/* Notas */}
+        <div style={{ gridColumn:"1/-1" }}>
+          <Field label="Observações" hint="opcional">
+            <textarea style={ta} value={form.notas} onChange={e => set("notas", e.target.value)} placeholder="Qualquer nota útil..." />
+          </Field>
+        </div>
+      </div>
+
+      <div style={{ display:"flex", gap:8, marginTop:8 }}>
+        <button onClick={() => onSave(form)} style={{ flex:1, background:"#6366f1", color:"#fff", border:"none", borderRadius:8, padding:"10px 0", fontWeight:700, fontSize:14, cursor:"pointer" }}>Salvar</button>
+        <button onClick={onCancel} style={{ flex:1, background:"transparent", color:"#64748b", border:"1px solid #334155", borderRadius:8, padding:"10px 0", fontWeight:600, fontSize:14, cursor:"pointer" }}>Cancelar</button>
+      </div>
+    </div>
+  );
+}
+
+// ── Card ───────────────────────────────────────────────────────────────────
+function Card({ imovel, onEdit, onDelete, requisitos }) {
+  const [expanded, setExpanded] = useState(false);
+  const para = PARA_CONFIG[imovel.para] || PARA_CONFIG.eu;
+  const checks = imovel.requisitos_check || {};
+  const cumpridos = requisitos.filter(r => checks[r]).length;
+  const total = requisitos.length;
+  const reqRatio = total > 0 ? cumpridos / total : null;
+  const reqColor = reqRatio === null ? "#64748b" : reqRatio === 1 ? "#34d399" : reqRatio >= 0.5 ? "#f59e0b" : "#f87171";
+
+  const totalPreco = () => {
+    const p = parseFloat(imovel.preco) || 0;
+    const c = parseFloat(imovel.charges) || 0;
+    return p + c > 0 ? p + c : null;
+  };
+
+  const mapsUrl = imovel.endereco
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(imovel.endereco)}`
+    : null;
+
+  return (
+    <div style={{ background:"#0f172a", border:"1px solid #1e293b", borderRadius:14, overflow:"hidden", transition:"border-color 0.2s" }}
+      onMouseEnter={e => e.currentTarget.style.borderColor="#334155"}
+      onMouseLeave={e => e.currentTarget.style.borderColor="#1e293b"}>
+
+      {/* Foto */}
+      {imovel.foto && (
+        <div style={{ height:160, overflow:"hidden", background:"#1e293b" }}>
+          <img src={imovel.foto} alt="Imóvel" style={{ width:"100%", height:"100%", objectFit:"cover", display:"block" }}
+            onError={e => { e.target.parentNode.style.display="none"; }} />
+        </div>
+      )}
+
+      <div style={{ padding:18 }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", gap:8 }}>
+          <div style={{ flex:1, minWidth:0 }}>
+            <div style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap", marginBottom:4 }}>
+              <StatusBadge value={imovel.status} />
+              <span style={{ background:para.bg, color:para.color, border:`1px solid ${para.border}`, borderRadius:6, padding:"2px 8px", fontSize:11, fontWeight:700 }}>{para.label}</span>
+              {imovel.visita_agendada && <span style={{ background:"#f59e0b22", color:"#f59e0b", border:"1px solid #f59e0b44", borderRadius:6, padding:"2px 8px", fontSize:11, fontWeight:700 }}>📅 Visita</span>}
+            </div>
+
+            {/* Endereço clicável */}
+            {mapsUrl ? (
+              <a href={mapsUrl} target="_blank" rel="noreferrer"
+                style={{ fontWeight:700, fontSize:15, color:"#f1f5f9", display:"block", marginBottom:2, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", textDecoration:"none" }}
+                title="Abrir no Google Maps">
+                📍 {imovel.endereco}
+              </a>
+            ) : (
+              <div style={{ fontWeight:700, fontSize:15, color:"#64748b", marginBottom:2 }}>Sem endereço</div>
+            )}
+
+            {/* Preço */}
+            <div style={{ display:"flex", gap:10, alignItems:"center", flexWrap:"wrap" }}>
+              {imovel.preco && (
+                <span style={{ fontSize:15, fontWeight:800, color:"#6366f1" }}>
+                  €{imovel.preco}
+                  {imovel.charges && <span style={{ fontWeight:400, color:"#475569", fontSize:12 }}> + €{imovel.charges} charges</span>}
+                  {imovel.charges && <span style={{ color:"#818cf8", fontSize:13, fontWeight:700 }}> = €{totalPreco()}</span>}
+                </span>
+              )}
+              {reqRatio !== null && (
+                <span style={{ fontSize:12, color:reqColor, fontWeight:600 }}>
+                  {cumpridos}/{total} requisitos
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div style={{ display:"flex", gap:4, flexShrink:0 }}>
+            <button onClick={() => setExpanded(!expanded)} style={{ background:"#1e293b", border:"none", color:"#94a3b8", borderRadius:8, width:32, height:32, cursor:"pointer", fontSize:12 }}>{expanded?"▲":"▼"}</button>
+            <button onClick={onEdit} style={{ background:"#1e293b", border:"none", color:"#94a3b8", borderRadius:8, width:32, height:32, cursor:"pointer", fontSize:14 }}>✏️</button>
+            <button onClick={onDelete} style={{ background:"#1e293b", border:"none", color:"#f87171", borderRadius:8, width:32, height:32, cursor:"pointer", fontSize:14 }}>🗑️</button>
+          </div>
+        </div>
+
+        {expanded && (
+          <div style={{ marginTop:14, paddingTop:14, borderTop:"1px solid #1e293b", display:"grid", gap:10 }}>
+            {imovel.link && <a href={imovel.link} target="_blank" rel="noreferrer" style={{ color:"#6366f1", fontSize:13, wordBreak:"break-all" }}>🔗 Ver anúncio</a>}
+            {imovel.data_disponivel && <div style={{ fontSize:13, color:"#94a3b8" }}>📅 Disponível: <span style={{ color:"#e2e8f0" }}>{imovel.data_disponivel}</span></div>}
+            {imovel.visita_agendada && imovel.data_visita && (
+              <div style={{ fontSize:13, color:"#94a3b8" }}>🏠 Visita: <span style={{ color:"#f59e0b", fontWeight:600 }}>{new Date(imovel.data_visita).toLocaleString("pt-BR", { dateStyle:"short", timeStyle:"short" })}</span></div>
+            )}
+
+            {/* Requisitos no card */}
+            {requisitos.length > 0 && (
+              <div>
+                <div style={{ fontSize:11, fontWeight:700, color:"#64748b", textTransform:"uppercase", letterSpacing:1, marginBottom:6 }}>Requisitos</div>
+                <div style={{ display:"flex", flexWrap:"wrap", gap:6 }}>
+                  {requisitos.map(r => (
+                    <span key={r} style={{
+                      fontSize:12, padding:"3px 10px", borderRadius:20, fontWeight:600,
+                      background: checks[r] ? "#34d39922" : "#f8717111",
+                      color: checks[r] ? "#34d399" : "#f87171",
+                      border: `1px solid ${checks[r] ? "#34d39944" : "#f8717133"}`,
+                    }}>{checks[r] ? "✓" : "✗"} {r}</span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {imovel.notas && <div style={{ fontSize:13, color:"#94a3b8", background:"#1e293b", borderRadius:8, padding:"8px 12px" }}>{imovel.notas}</div>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── App ────────────────────────────────────────────────────────────────────
+function App() {
+  const [imoveis,    setImoveis]    = useState(() => load("imoveis-tracker", []));
+  const [requisitos, setRequisitos] = useState(() => load("imoveis-requisitos", DEFAULT_REQUISITOS));
+  const [showForm,   setShowForm]   = useState(false);
+  const [editing,    setEditing]    = useState(null);
+  const [showReq,    setShowReq]    = useState(false);
+  const [filterPara, setFilterPara] = useState("todos");
+  const [filterStatus, setFilterStatus] = useState("todos");
+
+  useEffect(() => save("imoveis-tracker",    imoveis),    [imoveis]);
+  useEffect(() => save("imoveis-requisitos", requisitos), [requisitos]);
+
+  const add    = form => { setImoveis(p => [...p, { ...form, id: Date.now() }]); setShowForm(false); };
+  const update = form => { setImoveis(p => p.map(i => i.id === editing.id ? { ...form, id: editing.id } : i)); setEditing(null); };
+  const remove = id   => { if (window.confirm("Remover este imóvel?")) setImoveis(p => p.filter(i => i.id !== id)); };
+
+  const saveRequisitos = nova => {
+    setRequisitos(nova);
+    // atualiza imóveis existentes para ter os novos requisitos
+    setImoveis(p => p.map(im => {
+      const checks = { ...im.requisitos_check };
+      nova.forEach(r => { if (!(r in checks)) checks[r] = false; });
+      Object.keys(checks).forEach(r => { if (!nova.includes(r)) delete checks[r]; });
+      return { ...im, requisitos_check: checks };
+    }));
+  };
+
+  const filtered = imoveis.filter(i => {
+    if (filterPara !== "todos" && i.para !== filterPara) return false;
+    if (filterStatus !== "todos" && i.status !== filterStatus) return false;
+    return true;
+  });
+
+  const counts = STATUS_OPTIONS.reduce((acc, s) => { acc[s.value] = imoveis.filter(i => i.status === s.value).length; return acc; }, {});
+  const selStyle = { background:"#1e293b", border:"1px solid #334155", borderRadius:8, color:"#e2e8f0", padding:"6px 10px", fontSize:13, outline:"none" };
+
+  return (
+    <div style={{ maxWidth:640, margin:"0 auto" }}>
+      {/* Header */}
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:24 }}>
+        <div>
+          <h1 style={{ fontSize:24, fontWeight:800, color:"#f1f5f9", letterSpacing:-0.5 }}>🏠 Tracker de Imóveis</h1>
+          <p style={{ color:"#64748b", fontSize:14, marginTop:4 }}>Mechelen · {imoveis.length} {imoveis.length === 1 ? "imóvel" : "imóveis"}</p>
+        </div>
+        <button onClick={() => setShowReq(true)} title="Configurar requisitos"
+          style={{ background:"#1e293b", border:"1px solid #334155", color:"#94a3b8", borderRadius:10, padding:"8px 14px", fontSize:13, cursor:"pointer", fontWeight:600, marginTop:4 }}>
+          ⚙️ Requisitos
+        </button>
+      </div>
+
+      {/* Stats */}
+      {imoveis.length > 0 && (
+        <div style={{ display:"flex", gap:6, flexWrap:"wrap", marginBottom:20 }}>
+          {STATUS_OPTIONS.filter(s => counts[s.value] > 0).map(s => (
+            <div key={s.value} style={{ background:s.color+"18", border:`1px solid ${s.color}33`, borderRadius:8, padding:"4px 10px", fontSize:12, color:s.color, fontWeight:600 }}>
+              {counts[s.value]} {s.label.toLowerCase()}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Filters */}
+      {imoveis.length > 0 && (
+        <div style={{ display:"flex", gap:8, marginBottom:16, flexWrap:"wrap" }}>
+          <select value={filterPara} onChange={e => setFilterPara(e.target.value)} style={selStyle}>
+            <option value="todos">Todos</option>
+            <option value="eu">Eu</option>
+            <option value="saulo">Saulo</option>
+            <option value="ambos">Ambos</option>
+          </select>
+          <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} style={selStyle}>
+            <option value="todos">Todos os status</option>
+            {STATUS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </div>
+      )}
+
+      {/* Cards */}
+      <div style={{ display:"grid", gap:12, marginBottom:20 }}>
+        {filtered.length === 0 ? (
+          <div style={{ textAlign:"center", padding:"48px 0", color:"#334155" }}>
+            <div style={{ fontSize:40, marginBottom:12 }}>🏘️</div>
+            <div style={{ fontSize:15, fontWeight:600 }}>{imoveis.length === 0 ? "Nenhum imóvel ainda" : "Nenhum resultado"}</div>
+            <div style={{ fontSize:13, marginTop:4 }}>{imoveis.length === 0 ? "Adicione o primeiro abaixo" : "Tente outros filtros"}</div>
+          </div>
+        ) : filtered.map(i => <Card key={i.id} imovel={i} requisitos={requisitos} onEdit={() => setEditing(i)} onDelete={() => remove(i.id)} />)}
+      </div>
+
+      <button onClick={() => setShowForm(true)} style={{ width:"100%", background:"#6366f1", color:"#fff", border:"none", borderRadius:12, padding:"14px 0", fontWeight:700, fontSize:15, cursor:"pointer" }}>
+        + Adicionar imóvel
+      </button>
+
+      {showForm && <Modal title="Novo imóvel" onClose={() => setShowForm(false)} wide>
+        <ImovelForm onSave={add} onCancel={() => setShowForm(false)} requisitos={requisitos} />
+      </Modal>}
+      {editing && <Modal title="Editar imóvel" onClose={() => setEditing(null)} wide>
+        <ImovelForm initial={editing} onSave={update} onCancel={() => setEditing(null)} requisitos={requisitos} />
+      </Modal>}
+      {showReq && <Modal title="⚙️ Configurar requisitos" onClose={() => setShowReq(false)}>
+        <RequisitosSettings requisitos={requisitos} onChange={saveRequisitos} onClose={() => setShowReq(false)} />
+      </Modal>}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
