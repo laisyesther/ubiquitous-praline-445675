@@ -18,7 +18,7 @@
 <body>
 <div id="root"></div>
 <script type="text/babel">
-const { useState, useEffect } = React;
+const { useState, useEffect, useRef } = React;
 
 const STATUS_OPTIONS = [
   { value: "novo",          label: "Não contatado", color: "#94a3b8" },
@@ -143,21 +143,16 @@ function ImovelForm({ initial, onSave, onCancel, requisitos }) {
     setForm(f => ({ ...f, requisitos_check: Object.fromEntries(requisitos.map(r => [r, val])) }));
   };
 
-  const allChecked = requisitos.length > 0 && requisitos.every(r => form.requisitos_check[r]);
-  const someChecked = requisitos.some(r => form.requisitos_check[r]);
-
   return (
     <div>
       <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
 
-        {/* Link */}
         <div style={{ gridColumn:"1/-1" }}>
           <Field label="Link do anúncio">
             <input style={inp} value={form.link} onChange={e => set("link", e.target.value)} placeholder="https://..." />
           </Field>
         </div>
 
-        {/* Foto */}
         <div style={{ gridColumn:"1/-1" }}>
           <Field label="URL da foto" hint="opcional">
             <input style={inp} value={form.foto} onChange={e => set("foto", e.target.value)} placeholder="https://... (URL de uma imagem)" />
@@ -170,14 +165,12 @@ function ImovelForm({ initial, onSave, onCancel, requisitos }) {
           )}
         </div>
 
-        {/* Endereço */}
         <div style={{ gridColumn:"1/-1" }}>
           <Field label="Endereço" hint="clicável no Google Maps">
             <input style={inp} value={form.endereco} onChange={e => set("endereco", e.target.value)} placeholder="Rua, número, cidade" />
           </Field>
         </div>
 
-        {/* Preços */}
         <Field label="Aluguel (€/mês)">
           <input style={inp} value={form.preco} onChange={e => set("preco", e.target.value)} placeholder="ex: 1200" type="number" />
         </Field>
@@ -191,7 +184,6 @@ function ImovelForm({ initial, onSave, onCancel, requisitos }) {
           </div>
         )}
 
-        {/* Para / Status */}
         <Field label="Para">
           <select style={inp} value={form.para} onChange={e => set("para", e.target.value)}>
             <option value="eu">Eu</option>
@@ -205,12 +197,10 @@ function ImovelForm({ initial, onSave, onCancel, requisitos }) {
           </select>
         </Field>
 
-        {/* Disponível */}
         <Field label="Disponível a partir de">
           <input style={inp} value={form.data_disponivel} onChange={e => set("data_disponivel", e.target.value)} type="date" />
         </Field>
 
-        {/* Visita */}
         <div style={{ gridColumn:"1/-1", background:"#1e293b", borderRadius:10, padding:"12px 14px" }}>
           <Toggle checked={form.visita_agendada} onChange={v => set("visita_agendada", v)} label="Visita agendada" />
           {form.visita_agendada && (
@@ -222,7 +212,6 @@ function ImovelForm({ initial, onSave, onCancel, requisitos }) {
           )}
         </div>
 
-        {/* Requisitos checklist */}
         {requisitos.length > 0 && (
           <div style={{ gridColumn:"1/-1" }}>
             <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:8 }}>
@@ -252,7 +241,6 @@ function ImovelForm({ initial, onSave, onCancel, requisitos }) {
           </div>
         )}
 
-        {/* Notas */}
         <div style={{ gridColumn:"1/-1" }}>
           <Field label="Observações" hint="opcional">
             <textarea style={ta} value={form.notas} onChange={e => set("notas", e.target.value)} placeholder="Qualquer nota útil..." />
@@ -293,7 +281,6 @@ function Card({ imovel, onEdit, onDelete, requisitos }) {
       onMouseEnter={e => e.currentTarget.style.borderColor="#334155"}
       onMouseLeave={e => e.currentTarget.style.borderColor="#1e293b"}>
 
-      {/* Foto */}
       {imovel.foto && (
         <div style={{ height:160, overflow:"hidden", background:"#1e293b" }}>
           <img src={imovel.foto} alt="Imóvel" style={{ width:"100%", height:"100%", objectFit:"cover", display:"block" }}
@@ -310,7 +297,6 @@ function Card({ imovel, onEdit, onDelete, requisitos }) {
               {imovel.visita_agendada && <span style={{ background:"#f59e0b22", color:"#f59e0b", border:"1px solid #f59e0b44", borderRadius:6, padding:"2px 8px", fontSize:11, fontWeight:700 }}>📅 Visita</span>}
             </div>
 
-            {/* Endereço clicável */}
             {mapsUrl ? (
               <a href={mapsUrl} target="_blank" rel="noreferrer"
                 style={{ fontWeight:700, fontSize:15, color:"#f1f5f9", display:"block", marginBottom:2, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", textDecoration:"none" }}
@@ -321,7 +307,6 @@ function Card({ imovel, onEdit, onDelete, requisitos }) {
               <div style={{ fontWeight:700, fontSize:15, color:"#64748b", marginBottom:2 }}>Sem endereço</div>
             )}
 
-            {/* Preço */}
             <div style={{ display:"flex", gap:10, alignItems:"center", flexWrap:"wrap" }}>
               {imovel.preco && (
                 <span style={{ fontSize:15, fontWeight:800, color:"#6366f1" }}>
@@ -353,7 +338,6 @@ function Card({ imovel, onEdit, onDelete, requisitos }) {
               <div style={{ fontSize:13, color:"#94a3b8" }}>🏠 Visita: <span style={{ color:"#f59e0b", fontWeight:600 }}>{new Date(imovel.data_visita).toLocaleString("pt-BR", { dateStyle:"short", timeStyle:"short" })}</span></div>
             )}
 
-            {/* Requisitos no card */}
             {requisitos.length > 0 && (
               <div>
                 <div style={{ fontSize:11, fontWeight:700, color:"#64748b", textTransform:"uppercase", letterSpacing:1, marginBottom:6 }}>Requisitos</div>
@@ -378,6 +362,159 @@ function Card({ imovel, onEdit, onDelete, requisitos }) {
   );
 }
 
+// ── ShareModal ─────────────────────────────────────────────────────────────
+function ShareModal({ imoveis, requisitos, onClose }) {
+  const [shareUrl, setShareUrl] = useState('');
+  const [shareLoading, setShareLoading] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const exportJSON = () => {
+    const data = { imoveis, requisitos };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'imoveis-tracker.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const generateShareLink = async () => {
+    setShareLoading(true);
+    setShareUrl('');
+    try {
+      const r = await fetch('/.netlify/functions/share', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imoveis, requisitos })
+      });
+      const json = await r.json();
+      if (json.error) throw new Error(json.error);
+      const url = `${window.location.origin}${window.location.pathname}?importar=${json.id}`;
+      setShareUrl(url);
+    } catch (e) {
+      alert('Erro ao gerar link: ' + e.message);
+    }
+    setShareLoading(false);
+  };
+
+  const copyLink = () => {
+    navigator.clipboard.writeText(shareUrl).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  };
+
+  const btn = (primary) => ({
+    background: primary ? "#6366f1" : "#334155",
+    color: "#e2e8f0", border: "none", borderRadius: 8,
+    padding: "8px 16px", fontWeight: 700, cursor: "pointer", fontSize: 13,
+  });
+
+  return (
+    <Modal title="📤 Partilhar dados" onClose={onClose}>
+      <div style={{ display:"grid", gap:14 }}>
+        <p style={{ fontSize:13, color:"#64748b" }}>
+          {imoveis.length} imóvel(is) guardado(s). Escolha como partilhar os seus dados actuais.
+        </p>
+
+        <div style={{ background:"#1e293b", borderRadius:12, padding:"14px 16px" }}>
+          <div style={{ fontWeight:700, color:"#e2e8f0", fontSize:14, marginBottom:4 }}>💾 Descarregar ficheiro JSON</div>
+          <div style={{ fontSize:12, color:"#64748b", marginBottom:10 }}>
+            Exporta todos os dados como ficheiro. Pode ser importado noutro dispositivo ou enviado ao Saulo.
+          </div>
+          <button onClick={exportJSON} style={btn(false)}>Exportar JSON</button>
+        </div>
+
+        <div style={{ background:"#1e293b", borderRadius:12, padding:"14px 16px" }}>
+          <div style={{ fontWeight:700, color:"#e2e8f0", fontSize:14, marginBottom:4 }}>🔗 Gerar link de partilha</div>
+          <div style={{ fontSize:12, color:"#64748b", marginBottom:10 }}>
+            Guarda os dados na nuvem e cria um link. Quem o abrir pode importar os seus imóveis com um clique.
+          </div>
+          {shareUrl ? (
+            <div style={{ display:"grid", gap:8 }}>
+              <div style={{ background:"#0f172a", borderRadius:8, padding:"10px 12px", fontSize:12, color:"#818cf8", wordBreak:"break-all", border:"1px solid #6366f133" }}>
+                {shareUrl}
+              </div>
+              <div style={{ display:"flex", gap:8 }}>
+                <button onClick={copyLink} style={btn(true)}>{copied ? "✓ Copiado!" : "Copiar link"}</button>
+                <button onClick={generateShareLink} style={btn(false)}>Novo link</button>
+              </div>
+            </div>
+          ) : (
+            <button onClick={generateShareLink} disabled={shareLoading}
+              style={{ ...btn(true), opacity: shareLoading ? 0.6 : 1 }}>
+              {shareLoading ? "A gerar..." : "Gerar link"}
+            </button>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// ── ImportModal ────────────────────────────────────────────────────────────
+function ImportModal({ onImport, onClose }) {
+  const [fileData, setFileData] = useState(null);
+  const [error, setError] = useState('');
+
+  const handleFile = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    setError('');
+    setFileData(null);
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const data = JSON.parse(ev.target.result);
+        if (!data.imoveis || !Array.isArray(data.imoveis)) {
+          setError('Ficheiro inválido: não contém dados de imóveis.');
+          return;
+        }
+        setFileData(data);
+      } catch {
+        setError('Ficheiro inválido: JSON corrompido ou formato errado.');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  return (
+    <Modal title="📂 Importar ficheiro" onClose={onClose}>
+      <div style={{ display:"grid", gap:14 }}>
+        <p style={{ fontSize:13, color:"#64748b" }}>
+          Carregue um ficheiro JSON exportado anteriormente para repor os dados.
+        </p>
+        <label style={{ display:"flex", flexDirection:"column", gap:8, background:"#1e293b", border:"2px dashed #334155", borderRadius:12, padding:"24px 16px", cursor:"pointer", alignItems:"center" }}>
+          <span style={{ fontSize:32 }}>📁</span>
+          <span style={{ fontSize:13, color:"#94a3b8", fontWeight:600 }}>Clique para escolher ficheiro</span>
+          <span style={{ fontSize:11, color:"#475569" }}>Formato: .json</span>
+          <input type="file" accept=".json" style={{ display:"none" }} onChange={handleFile} />
+        </label>
+        {error && (
+          <div style={{ fontSize:13, color:"#f87171", background:"#f8717111", borderRadius:8, padding:"8px 12px" }}>{error}</div>
+        )}
+        {fileData && (
+          <div style={{ background:"#34d39911", border:"1px solid #34d39933", borderRadius:8, padding:"12px 14px" }}>
+            <div style={{ fontWeight:700, color:"#34d399", marginBottom:4 }}>✓ Ficheiro válido</div>
+            <div style={{ fontSize:13, color:"#94a3b8" }}>
+              {fileData.imoveis.length} imóvel(is) · {fileData.requisitos?.length || 0} requisito(s)
+            </div>
+          </div>
+        )}
+        <div style={{ display:"flex", gap:8 }}>
+          <button onClick={() => fileData && onImport(fileData)} disabled={!fileData}
+            style={{ flex:1, background: fileData ? "#6366f1" : "#1e293b", color: fileData ? "#fff" : "#475569", border:"none", borderRadius:8, padding:"10px 0", fontWeight:700, fontSize:14, cursor: fileData ? "pointer" : "default" }}>
+            Importar dados
+          </button>
+          <button onClick={onClose} style={{ flex:1, background:"transparent", color:"#64748b", border:"1px solid #334155", borderRadius:8, padding:"10px 0", fontWeight:600, fontSize:14, cursor:"pointer" }}>Cancelar</button>
+        </div>
+        <p style={{ fontSize:11, color:"#475569", textAlign:"center" }}>⚠️ Os dados actuais serão substituídos</p>
+      </div>
+    </Modal>
+  );
+}
+
 // ── App ────────────────────────────────────────────────────────────────────
 function App() {
   const [imoveis,    setImoveis]    = useState(() => load("imoveis-tracker", []));
@@ -385,11 +522,25 @@ function App() {
   const [showForm,   setShowForm]   = useState(false);
   const [editing,    setEditing]    = useState(null);
   const [showReq,    setShowReq]    = useState(false);
+  const [showShare,  setShowShare]  = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [filterPara, setFilterPara] = useState("todos");
   const [filterStatus, setFilterStatus] = useState("todos");
+  const [importBanner, setImportBanner] = useState(null);
 
   useEffect(() => save("imoveis-tracker",    imoveis),    [imoveis]);
   useEffect(() => save("imoveis-requisitos", requisitos), [requisitos]);
+
+  // Detect shared link in URL (?importar=UUID)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('importar');
+    if (!id) return;
+    fetch(`/.netlify/functions/share?id=${encodeURIComponent(id)}`)
+      .then(r => r.json())
+      .then(data => { if (data.imoveis) setImportBanner(data); })
+      .catch(() => {});
+  }, []);
 
   const add    = form => { setImoveis(p => [...p, { ...form, id: Date.now() }]); setShowForm(false); };
   const update = form => { setImoveis(p => p.map(i => i.id === editing.id ? { ...form, id: editing.id } : i)); setEditing(null); };
@@ -397,13 +548,25 @@ function App() {
 
   const saveRequisitos = nova => {
     setRequisitos(nova);
-    // atualiza imóveis existentes para ter os novos requisitos
     setImoveis(p => p.map(im => {
       const checks = { ...im.requisitos_check };
       nova.forEach(r => { if (!(r in checks)) checks[r] = false; });
       Object.keys(checks).forEach(r => { if (!nova.includes(r)) delete checks[r]; });
       return { ...im, requisitos_check: checks };
     }));
+  };
+
+  const handleImport = (data) => {
+    if (data.imoveis) setImoveis(data.imoveis);
+    if (data.requisitos) setRequisitos(data.requisitos);
+    setShowImport(false);
+    setImportBanner(null);
+    window.history.replaceState({}, '', window.location.pathname);
+  };
+
+  const dismissBanner = () => {
+    setImportBanner(null);
+    window.history.replaceState({}, '', window.location.pathname);
   };
 
   const filtered = imoveis.filter(i => {
@@ -423,11 +586,41 @@ function App() {
           <h1 style={{ fontSize:24, fontWeight:800, color:"#f1f5f9", letterSpacing:-0.5 }}>🏠 Tracker de Imóveis</h1>
           <p style={{ color:"#64748b", fontSize:14, marginTop:4 }}>Mechelen · {imoveis.length} {imoveis.length === 1 ? "imóvel" : "imóveis"}</p>
         </div>
-        <button onClick={() => setShowReq(true)} title="Configurar requisitos"
-          style={{ background:"#1e293b", border:"1px solid #334155", color:"#94a3b8", borderRadius:10, padding:"8px 14px", fontSize:13, cursor:"pointer", fontWeight:600, marginTop:4 }}>
-          ⚙️ Requisitos
-        </button>
+        <div style={{ display:"flex", gap:6, marginTop:4, flexWrap:"wrap", justifyContent:"flex-end" }}>
+          <button onClick={() => setShowShare(true)}
+            style={{ background:"#1e293b", border:"1px solid #334155", color:"#94a3b8", borderRadius:10, padding:"8px 12px", fontSize:13, cursor:"pointer", fontWeight:600 }}>
+            📤 Partilhar
+          </button>
+          <button onClick={() => setShowImport(true)}
+            style={{ background:"#1e293b", border:"1px solid #334155", color:"#94a3b8", borderRadius:10, padding:"8px 12px", fontSize:13, cursor:"pointer", fontWeight:600 }}>
+            📂 Importar
+          </button>
+          <button onClick={() => setShowReq(true)}
+            style={{ background:"#1e293b", border:"1px solid #334155", color:"#94a3b8", borderRadius:10, padding:"8px 12px", fontSize:13, cursor:"pointer", fontWeight:600 }}>
+            ⚙️ Requisitos
+          </button>
+        </div>
       </div>
+
+      {/* Import banner shown when URL contains ?importar=UUID */}
+      {importBanner && (
+        <div style={{ background:"#6366f115", border:"1px solid #6366f144", borderRadius:12, padding:"14px 18px", marginBottom:20, display:"flex", justifyContent:"space-between", alignItems:"center", gap:12, flexWrap:"wrap" }}>
+          <div>
+            <div style={{ fontWeight:700, color:"#818cf8", marginBottom:2 }}>📤 Dados partilhados disponíveis</div>
+            <div style={{ fontSize:13, color:"#94a3b8" }}>{importBanner.imoveis.length} imóvel(is) prontos para importar</div>
+          </div>
+          <div style={{ display:"flex", gap:8 }}>
+            <button onClick={() => handleImport(importBanner)}
+              style={{ background:"#6366f1", color:"#fff", border:"none", borderRadius:8, padding:"8px 14px", fontWeight:700, cursor:"pointer", fontSize:13 }}>
+              Importar agora
+            </button>
+            <button onClick={dismissBanner}
+              style={{ background:"transparent", color:"#64748b", border:"1px solid #334155", borderRadius:8, padding:"8px 14px", cursor:"pointer", fontSize:13 }}>
+              Ignorar
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Stats */}
       {imoveis.length > 0 && (
@@ -480,6 +673,8 @@ function App() {
       {showReq && <Modal title="⚙️ Configurar requisitos" onClose={() => setShowReq(false)}>
         <RequisitosSettings requisitos={requisitos} onChange={saveRequisitos} onClose={() => setShowReq(false)} />
       </Modal>}
+      {showShare && <ShareModal imoveis={imoveis} requisitos={requisitos} onClose={() => setShowShare(false)} />}
+      {showImport && <ImportModal onImport={handleImport} onClose={() => setShowImport(false)} />}
     </div>
   );
 }
